@@ -3704,6 +3704,12 @@ impl<'a> Engine<'a> {
                     self.page_ops.push(Op::SaveGraphicsState);
                     self.page_ops.push(Op::StartTextSection);
                     self.place_run(x_cursor_pt, seg_baseline, seg.flags);
+                    // `Tw` survives `BT`; the cursor accounting above
+                    // gives these glyphs no stretch, so neither does
+                    // the section (the `Q` below restores the line's).
+                    if word_spacing_pt > 0.0 {
+                        self.page_ops.push(Op::SetWordSpacing { pt: Pt(0.0) });
+                    }
                     if let Some(c) = color.clone() {
                         self.page_ops.push(Op::SetFillColor { col: c });
                     }
@@ -4103,6 +4109,11 @@ fn emit_text_chunks(
 /// negative `TJ` offset right after each space glyph. The space glyph
 /// itself stays in the string, so text extraction still sees one
 /// space between the words.
+///
+/// `Tw` is set to 0 around an embedded chunk all the same: some
+/// readers (pdf.js among them) apply it to the two-byte code `0x0020`,
+/// which in a subset font is an ordinary glyph once more than 31
+/// glyphs are used, and would stretch every occurrence of that letter.
 #[allow(clippy::too_many_arguments)]
 fn emit_text_chunks_spaced(
     ops: &mut Vec<Op>,
@@ -4147,7 +4158,16 @@ fn emit_text_chunks_spaced(
                 pt: Pt(size_pt * SYNTHETIC_BOLD_STROKE_EM),
             });
         }
+        let reset_word_spacing = word_spacing_pt > 0.0 && !chunk.needs_transliteration;
+        if reset_word_spacing {
+            ops.push(Op::SetWordSpacing { pt: Pt(0.0) });
+        }
         ops.push(Op::ShowText { items });
+        if reset_word_spacing {
+            ops.push(Op::SetWordSpacing {
+                pt: Pt(word_spacing_pt),
+            });
+        }
         if chunk.synthetic_bold {
             ops.push(Op::SetTextRenderingMode {
                 mode: TextRenderingMode::Fill,

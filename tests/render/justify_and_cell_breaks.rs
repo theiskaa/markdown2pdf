@@ -106,6 +106,75 @@ fn justified_synthetic_bold_italic_keeps_its_stroke_and_slant() {
 }
 
 #[test]
+fn justified_embedded_text_is_never_shown_under_word_spacing() {
+    // A subset font numbers its glyphs from 1 in order of use, so once
+    // more than 31 are drawn the two-byte code 0x0020 is an ordinary
+    // letter. Readers that apply `Tw` to it (pdf.js does) would stretch
+    // that letter everywhere: an Identity-H run must be shown with `Tw`
+    // at 0, its slack carried by TJ offsets after the space glyph only.
+    let text = format!(
+        "{PARAGRAPH} THE QUICK BROWN FOX JUMPS OVER 13 LAZY DOGS, 24 times; \
+         0123456789 (and) [more] glyphs: àéèêç {PARAGRAPH}"
+    );
+    let font = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts/STIXTwoMath.otf");
+    let cfg = FontConfig::new().with_default_font(font);
+    let bytes = parse_into_bytes(text, ConfigSource::Embedded(JUSTIFY), Some(&cfg))
+        .expect("render must succeed");
+    let mut doc = lopdf::Document::load_mem(&bytes).unwrap();
+    doc.decompress();
+    let page = *doc.get_pages().values().next().unwrap();
+    let content = lopdf::content::Content::decode(&doc.get_page_content(page)).unwrap();
+    let mut tw = 0.0;
+    let mut codes_before_offsets = std::collections::BTreeSet::new();
+    let mut max_code = 0;
+    let mut stretched = 0;
+    for op in &content.operations {
+        match op.operator.as_str() {
+            "Tw" => tw = op.operands[0].as_float().unwrap(),
+            "TJ" | "Tj" => {
+                let items = match op.operator.as_str() {
+                    "TJ" => op.operands[0].as_array().unwrap().clone(),
+                    _ => op.operands.clone(),
+                };
+                let mut last = None;
+                for item in &items {
+                    match item {
+                        lopdf::Object::String(b, _) => {
+                            assert_eq!(tw, 0.0, "Identity-H text shown under Tw {tw}");
+                            let codes: Vec<u16> = b
+                                .chunks(2)
+                                .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                                .collect();
+                            max_code = max_code.max(*codes.iter().max().unwrap_or(&0));
+                            last = codes.last().copied();
+                        }
+                        _ => {
+                            if let (Ok(n), Some(code)) = (item.as_float(), last)
+                                && n < 0.0
+                            {
+                                codes_before_offsets.insert(code);
+                                stretched += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        max_code > 0x20,
+        "the subset must reach code 0x0020, max {max_code:#x}"
+    );
+    assert!(stretched > 0, "the paragraph must be stretched");
+    assert_eq!(
+        codes_before_offsets.len(),
+        1,
+        "offsets follow the space glyph only: {codes_before_offsets:?}"
+    );
+}
+
+#[test]
 fn br_in_a_table_cell_breaks_the_line_and_grows_the_row() {
     let row = |cell: &str| format!("| A | B |\n|---|---|\n| {cell} | x |\n\nAfter.\n");
     let lines = show_text_lines_of(&render(&row("one<br>two<br><br>three"), ""));
