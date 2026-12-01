@@ -12,7 +12,8 @@
 use crate::markdown::{TableCell, Token};
 
 use super::ir::{
-    Block, DefinitionEntry, FootnoteEntry, InlineRun, ListBullet, ListEntry, RunFlags,
+    Block, DefinitionEntry, FootnoteEntry, InlineRun, LINE_BREAK_STR, ListBullet, ListEntry,
+    RunFlags,
 };
 use std::collections::HashMap;
 
@@ -285,7 +286,7 @@ fn lower_blocks(
                 flush_paragraph(&mut out, &mut buffered_inline);
                 let to_runs = |cell: &TableCell<Token>| {
                     cell.map_content(|c| {
-                        flatten_inline(c, RunFlags::default(), None, footnote_numbers)
+                        flatten_cell_inline(c, RunFlags::default(), footnote_numbers)
                     })
                 };
                 let head_runs: Vec<TableCell<InlineRun>> = headers.iter().map(to_runs).collect();
@@ -862,6 +863,28 @@ fn flatten_inline(
     link: Option<&str>,
     footnotes: &HashMap<String, usize>,
 ) -> Vec<InlineRun> {
+    flatten_inline_with(tokens, flags, link, footnotes, false)
+}
+
+/// [`flatten_inline`] for a table cell: a GFM cell is a single line
+/// of source, so `<br>` (any spelling) is the only way to break a line
+/// in it, and it becomes a [`LINE_BREAK`] the layout pass honours
+/// instead of a space.
+fn flatten_cell_inline(
+    tokens: &[Token],
+    flags: RunFlags,
+    footnotes: &HashMap<String, usize>,
+) -> Vec<InlineRun> {
+    flatten_inline_with(tokens, flags, None, footnotes, true)
+}
+
+fn flatten_inline_with(
+    tokens: &[Token],
+    flags: RunFlags,
+    link: Option<&str>,
+    footnotes: &HashMap<String, usize>,
+    br_breaks_line: bool,
+) -> Vec<InlineRun> {
     let mut out = Vec::new();
     // Track open inline-HTML scopes (sup/sub/u/s/del/small/kbd). The
     // lexer emits each opening / closing tag as a separate `HtmlInline`
@@ -875,6 +898,13 @@ fn flatten_inline(
             continue;
         }
         let effective = depth.apply(flags);
+        if br_breaks_line
+            && let Token::HtmlInline(tag) = tok
+            && is_void_br(tag)
+        {
+            push_text(&mut out, LINE_BREAK_STR, effective, None);
+            continue;
+        }
         flatten_one(tok, effective, link, &mut out, footnotes);
     }
     out
@@ -1622,5 +1652,38 @@ mod tests {
     #[test]
     fn empty_wrapper_body_returns_none() {
         assert_eq!(strip_framing_wrapper("<p></p>"), None);
+    }
+
+    fn first_table_cell(blocks: &[Block]) -> String {
+        let Some(Block::Table { rows, .. }) =
+            blocks.iter().find(|b| matches!(b, Block::Table { .. }))
+        else {
+            panic!("expected a table");
+        };
+        rows[0][0].content.iter().map(|r| r.text.as_str()).collect()
+    }
+
+    #[test]
+    fn br_in_a_table_cell_lowers_to_a_line_break() {
+        for br in ["<br>", "<br/>", "<br />", "</br>", "<BR>"] {
+            let src = format!("| A |\n|---|\n| one{br}two{br}{br} |\n");
+            assert_eq!(
+                first_table_cell(&lower(&lex(&src))),
+                format!("one{LINE_BREAK_STR}two{LINE_BREAK_STR}{LINE_BREAK_STR}"),
+                "{br}"
+            );
+        }
+    }
+
+    #[test]
+    fn br_outside_a_table_cell_is_unchanged() {
+        // A paragraph-level `<br>` still splits the paragraph, and one
+        // inside a list item still reads as a space.
+        let blocks = lower(&lex("- one<br>two\n"));
+        let Block::List { entries } = &blocks[0] else {
+            panic!("expected a list");
+        };
+        let text: String = entries[0].runs.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(text, "one two");
     }
 }
