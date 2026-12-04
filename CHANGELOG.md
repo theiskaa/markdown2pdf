@@ -2,6 +2,18 @@
 
 All notable changes to **markdown2pdf** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each release section below is what ships as the GitHub Release notes.
 
+## [1.6.3] - 2026-12-04
+
+A rendering release. Justified text now ends flush with the column in every font, `<br>` breaks lines inside table cells, and every line of a centered or right-aligned cell follows its column. Five advisories are closed.
+
+Thanks to **Maxime LUCE** ([@SomaticIT](https://github.com/SomaticIT)), first-time contributor, for the justification and table line-break work in [#127](https://github.com/theiskaa/markdown2pdf/pull/127).
+
+- **Justified lines end flush with the column**: `text_align = "justify"` left paragraphs ragged with every font. Stretch points were counted on whitespace-only segments that no longer existed once a line's words were merged, and the space ending a wrapped line took a share of the slack. Spaces are now counted directly and the trailing space is trimmed, so every line but the last ends at the column edge. Thanks to Maxime LUCE.
+- **Justify works with embedded fonts**: PDF word spacing (`Tw`) only reaches single-byte fonts, so text in any configured or system font was never stretched. Lines in an embedded font now carry the stretch as an offset after each space glyph, and word spacing is held at zero over them, so viewers such as pdf.js no longer widen an unrelated letter. Thanks to Maxime LUCE.
+- **`<br>` breaks lines in table cells**: a `<br>` (any spelling) in a cell rendered as a space. It now starts a new line, also inside bold, italic, strikethrough, and link text. Rows grow to fit, and consecutive breaks each keep a line's height, so a cell can reserve blank room, for a signature for example. Thanks to Maxime LUCE.
+- **Aligned columns align every line**: centered and right-aligned columns placed a cell as one block, so every line of a wrapped or multi-line cell started at the left edge of its widest line. Each line is now centered or right-aligned on its own. Centered and right-aligned lines, in tables and paragraphs, also no longer keep the trailing space that pushed them off center.
+- **Advisories closed**: RUSTSEC-2026-0523 and RUSTSEC-2026-0524 (`quinn-proto`), RUSTSEC-2026-0538 (`quinn-udp`), RUSTSEC-2026-0592 (`url`), and RUSTSEC-2026-0386 (`tokio`, unsound), all reachable only with the `fetch` feature. `cargo audit` reports zero vulnerabilities.
+
 ## [1.6.2] - 2026-10-08
 
 A font fix. Since 1.5.0, documents rendered without a configured font lost all bold and italic on Windows and macOS: every emphasized word came out in the regular face.
