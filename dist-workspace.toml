@@ -19,7 +19,7 @@ publish-jobs = ["homebrew"]
 # Allow manual workflow modifications
 allow-dirty = ["ci"]
 
-# Custom GitHub runners (macos-13 is deprecated)
+# Custom GitHub runners (macos-13 and macos-14 are no longer supported)
 [dist.github-custom-runners]
-aarch64-apple-darwin = "macos-14"
-x86_64-apple-darwin = "macos-14"
+aarch64-apple-darwin = "macos-26"
+x86_64-apple-darwin = "macos-26"
