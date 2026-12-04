@@ -215,3 +215,29 @@ fn after_baseline(bytes: &[u8]) -> f32 {
         .next_back()
         .expect("a Td")
 }
+
+#[test]
+fn br_in_an_aligned_table_cell_aligns_every_line() {
+    // The second, longer line of a centered or right-aligned cell must
+    // start left of the first, not under it.
+    for (sep, shifted) in [(":---", false), (":---:", true), ("---:", true)] {
+        let md = format!("| A |\n|{sep}|\n| short<br>a much longer line |\n");
+        let s = content(&render(&md, ""));
+        let ops: Vec<&str> = s.lines().map(str::trim).collect();
+        let first = ops
+            .iter()
+            .position(|l| *l == "(short) Tj")
+            .expect("short line");
+        let second = ops
+            .iter()
+            .position(|l| *l == "(a much longer line) Tj")
+            .expect("long line");
+        let dx = ops[first + 1..second]
+            .iter()
+            .filter_map(|l| l.strip_suffix(" Td"))
+            .filter_map(|v| v.split_whitespace().next()?.parse::<f32>().ok())
+            .next()
+            .unwrap_or(0.0);
+        assert_eq!(dx < 0.0, shifted, "{sep}: second line moved by {dx}");
+    }
+}

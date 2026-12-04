@@ -2677,26 +2677,6 @@ impl<'a> Engine<'a> {
             + self.letter_spacing_pt * text.chars().count() as f32
     }
 
-    /// A cell holding hard line breaks measures its widest line.
-    fn measure_runs_width(&self, runs: &[InlineRun], font_size: f32, bold: bool) -> f32 {
-        let mut widest = 0.0f32;
-        let mut total = 0.0f32;
-        for run in runs {
-            let mut flags = run.flags;
-            if bold {
-                flags = flags.with_bold();
-            }
-            for (part_idx, part) in run.text.split(LINE_BREAK).enumerate() {
-                if part_idx > 0 {
-                    widest = widest.max(total);
-                    total = 0.0;
-                }
-                total += self.measure_text(flags, part, font_size);
-            }
-        }
-        widest.max(total)
-    }
-
     fn draw_row(
         &mut self,
         cells: &[TableCell<InlineRun>],
@@ -2719,6 +2699,7 @@ impl<'a> Engine<'a> {
         let saved_left = self.indent_left_pt;
         let saved_right = self.indent_right_pt;
         let saved_column = self.current_column;
+        let saved_align = self.current_text_align;
         let row_top = self.y_from_top_pt;
         let col_count = cells.len();
         for (i, cell) in cells.iter().enumerate() {
@@ -2737,23 +2718,14 @@ impl<'a> Engine<'a> {
                     r.flags = r.flags.with_bold();
                 }
             }
-            // Single-line column alignment. Multi-line cells wrap from
-            // the shifted left edge — full per-line alignment is a
-            // Knuth-Plass-adjacent follow-up; the schema field works
-            // for the single-line case that 99% of tables use.
-            let measured = self.measure_runs_width(&runs, font_size, false);
-            let align = aligns
-                .get(i)
-                .copied()
-                .unwrap_or(crate::markdown::TableAlignment::Left);
-            let shift = match align {
-                crate::markdown::TableAlignment::Left => 0.0,
-                crate::markdown::TableAlignment::Center => {
-                    ((inner_width - measured) / 2.0).max(0.0)
-                }
-                crate::markdown::TableAlignment::Right => (inner_width - measured).max(0.0),
+            // Column alignment applies to every line of the cell, the
+            // wrapped ones and those after a `<br>` alike.
+            self.current_text_align = match aligns.get(i) {
+                Some(crate::markdown::TableAlignment::Center) => TextAlignment::Center,
+                Some(crate::markdown::TableAlignment::Right) => TextAlignment::Right,
+                _ => TextAlignment::Left,
             };
-            self.indent_left_pt = cell_left + shift;
+            self.indent_left_pt = cell_left;
             self.indent_right_pt = cell_right;
             // A row-spanning cell is vertically centered within the
             // merged region. Every other cell keeps the original
@@ -2784,6 +2756,7 @@ impl<'a> Engine<'a> {
             self.indent_left_pt = saved_left;
             self.draw_cell_border(row_top, row_top + region_height, i, i + colspan, col_width);
         }
+        self.current_text_align = saved_align;
         let (l, r) = self.rebase_indents(saved_left, saved_right, saved_column);
         self.indent_left_pt = l;
         self.indent_right_pt = r;
@@ -3492,10 +3465,11 @@ impl<'a> Engine<'a> {
                 }
             });
         }
-        // A justified line must end flush with the column, so the
-        // space the wrap left at the end of a broken line can neither
-        // count in its natural width nor take a share of the slack.
-        if matches!(self.current_text_align, TextAlignment::Justify) {
+        // A justified, centered or right-aligned line must end flush
+        // with the column (or sit centered in it), so the space the
+        // wrap left at the end of a broken line can neither count in
+        // its natural width nor take a share of the slack.
+        if !matches!(self.current_text_align, TextAlignment::Left) {
             for line in &mut lines {
                 trim_trailing_spaces(line);
             }
