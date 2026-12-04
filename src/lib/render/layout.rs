@@ -22,7 +22,7 @@ use crate::markdown::{TableCell, slugify};
 
 use super::font::FontSet;
 use super::image_policy::{ImagePathRefusal, is_http_url, resolve_image_path};
-use super::ir::{Block, InlineRun, ListBullet, ListEntry, RunFlags};
+use super::ir::{Block, InlineRun, LINE_BREAK, LINE_BREAK_STR, ListBullet, ListEntry, RunFlags};
 use super::math::layout::GlyphFont;
 
 type Color = printpdf::Color;
@@ -2677,16 +2677,24 @@ impl<'a> Engine<'a> {
             + self.letter_spacing_pt * text.chars().count() as f32
     }
 
+    /// A cell holding hard line breaks measures its widest line.
     fn measure_runs_width(&self, runs: &[InlineRun], font_size: f32, bold: bool) -> f32 {
+        let mut widest = 0.0f32;
         let mut total = 0.0f32;
         for run in runs {
             let mut flags = run.flags;
             if bold {
                 flags = flags.with_bold();
             }
-            total += self.measure_text(flags, &run.text, font_size);
+            for (part_idx, part) in run.text.split(LINE_BREAK).enumerate() {
+                if part_idx > 0 {
+                    widest = widest.max(total);
+                    total = 0.0;
+                }
+                total += self.measure_text(flags, part, font_size);
+            }
         }
-        total
+        widest.max(total)
     }
 
     fn draw_row(
@@ -3397,8 +3405,27 @@ impl<'a> Engine<'a> {
         let mut lines: Vec<Vec<TextSegment>> = Vec::new();
         let mut current: Vec<TextSegment> = Vec::new();
         let mut current_width = 0.0f32;
+        // Indices of the lines ended by a hard line break rather than
+        // by the wrap: like a paragraph's last line, never justified.
+        let mut hard_broken: HashSet<usize> = HashSet::new();
+        let mut after_hard_break = false;
 
         for (wi, word) in words.iter().enumerate() {
+            // A hard line break (`<br>` in a table cell) ends the line
+            // whatever its width, an empty one included, so that
+            // consecutive breaks each keep a line's height.
+            if word.math.is_none() && word.text == LINE_BREAK_STR {
+                hard_broken.insert(lines.len());
+                lines.push(std::mem::take(&mut current));
+                current_width = 0.0;
+                after_hard_break = true;
+                continue;
+            }
+            // Drop the whitespace a hard break left at a line start.
+            if after_hard_break && word.math.is_none() && word.text.trim().is_empty() {
+                continue;
+            }
+            after_hard_break = false;
             let (pad_before_pt, pad_after_pt) = word_pads[wi];
             let word_width = match &word.math {
                 Some(tex) => self
@@ -3436,7 +3463,8 @@ impl<'a> Engine<'a> {
             });
             current_width += word_width;
         }
-        if !current.is_empty() {
+        // A trailing hard break still opens one more (empty) line.
+        if !current.is_empty() || after_hard_break {
             lines.push(current);
         }
 
@@ -3464,6 +3492,14 @@ impl<'a> Engine<'a> {
                 }
             });
         }
+        // A justified line must end flush with the column, so the
+        // space the wrap left at the end of a broken line can neither
+        // count in its natural width nor take a share of the slack.
+        if matches!(self.current_text_align, TextAlignment::Justify) {
+            for line in &mut lines {
+                trim_trailing_spaces(line);
+            }
+        }
 
         let link_color = Some(rgb_color(self.style.link.text_color_rgb()));
         let mark_color = rgb_color(self.style.mark.text_color_rgb());
@@ -3488,6 +3524,15 @@ impl<'a> Engine<'a> {
             // (Op::SetTextCursor) for absolute positioning — that's
             // safe because the text line matrix is identity at BT
             // start.
+            // An empty line (consecutive hard breaks) draws nothing
+            // but keeps its height. Close the section so the next
+            // line opens with an absolute `Td` instead of a `T*` one
+            // leading below the line before.
+            if line.is_empty() {
+                self.close_text_section();
+                self.advance_y(line_height_pt);
+                continue;
+            }
             let opened_now = !self.in_text_section;
             self.ensure_text_section();
             let baseline_y_pt = self.y_from_top_pt + size_pt;
@@ -3516,8 +3561,13 @@ impl<'a> Engine<'a> {
                 natural_w_pt += self.measure_text(seg.flags, &seg.text, s_size)
                     + seg.pad_before_pt
                     + seg.pad_after_pt;
-                if seg.text.chars().all(char::is_whitespace) && !seg.text.is_empty() {
-                    space_count += 1;
+                // Count the U+0020 characters the stretch is applied
+                // to (below), not whitespace-only segments: the
+                // per-word segments of the wrap stage have been merged
+                // back into same-style runs by now, so a plain
+                // paragraph line is one segment and counted zero.
+                if !(seg.flags.superscript || seg.flags.subscript) {
+                    space_count += seg.text.chars().filter(|&c| c == ' ').count();
                 }
             }
             // The first line is shifted right and narrowed by the
@@ -3530,7 +3580,7 @@ impl<'a> Engine<'a> {
             let eff_left = self.indent_left_pt + line_indent;
             let eff_max_width = (max_width - line_indent).max(0.0);
             let slack_pt = (eff_max_width - natural_w_pt).max(0.0);
-            let is_last_line = line_idx == last_line_idx;
+            let is_last_line = line_idx == last_line_idx || hard_broken.contains(&line_idx);
 
             let (line_x_start, word_spacing_pt) = match align {
                 TextAlignment::Left => (eff_left, 0.0),
@@ -3581,6 +3631,10 @@ impl<'a> Engine<'a> {
             // Justify uses the PDF Tw operator (set word spacing) so
             // every space char picks up the extra slack. Set it before
             // this line's segments emit and reset to 0 afterwards.
+            // `Tw` only reaches single-byte code 32, i.e. the built-in
+            // fonts; text in an embedded (Identity-H, two-byte) font
+            // carries the same slack as TJ offsets after each space,
+            // see `emit_text_chunks_spaced`.
             if matches!(align, TextAlignment::Justify) {
                 self.page_ops.push(Op::SetWordSpacing {
                     pt: Pt(word_spacing_pt),
@@ -3650,6 +3704,12 @@ impl<'a> Engine<'a> {
                     self.page_ops.push(Op::SaveGraphicsState);
                     self.page_ops.push(Op::StartTextSection);
                     self.place_run(x_cursor_pt, seg_baseline, seg.flags);
+                    // `Tw` survives `BT`; the cursor accounting above
+                    // gives these glyphs no stretch, so neither does
+                    // the section (the `Q` below restores the line's).
+                    if word_spacing_pt > 0.0 {
+                        self.page_ops.push(Op::SetWordSpacing { pt: Pt(0.0) });
+                    }
                     if let Some(c) = color.clone() {
                         self.page_ops.push(Op::SetFillColor { col: c });
                     }
@@ -3739,13 +3799,14 @@ impl<'a> Engine<'a> {
                             items: vec![TextItem::Offset(-pad_before_pt * 1000.0 / seg_size)],
                         });
                     }
-                    emit_text_chunks(
+                    emit_text_chunks_spaced(
                         &mut self.page_ops,
                         self.font_set,
                         seg.flags,
                         &seg.text,
                         seg_size,
                         self.letter_spacing_pt,
+                        word_spacing_pt,
                         &fill,
                     );
                     if pad_after_pt > 0.0 {
@@ -4025,6 +4086,45 @@ fn emit_text_chunks(
     letter_spacing_pt: f32,
     fill: &Color,
 ) {
+    emit_text_chunks_spaced(
+        ops,
+        font_set,
+        flags,
+        text,
+        size_pt,
+        letter_spacing_pt,
+        0.0,
+        fill,
+    );
+}
+
+/// [`emit_text_chunks`] with `word_spacing_pt` of extra advance after
+/// every U+0020, the stretch of a justified line.
+///
+/// The caller sets the same amount with `Tw` for the line, which PDF
+/// applies only to the single-byte character code 32: it covers the
+/// built-in (WinAnsi) chunks and nothing else. Embedded fonts are
+/// written as Identity-H CID fonts, two bytes per glyph, so readers
+/// ignore `Tw` there; their chunks carry the stretch themselves as a
+/// negative `TJ` offset right after each space glyph. The space glyph
+/// itself stays in the string, so text extraction still sees one
+/// space between the words.
+///
+/// `Tw` is set to 0 around an embedded chunk all the same: some
+/// readers (pdf.js among them) apply it to the two-byte code `0x0020`,
+/// which in a subset font is an ordinary glyph once more than 31
+/// glyphs are used, and would stretch every occurrence of that letter.
+#[allow(clippy::too_many_arguments)]
+fn emit_text_chunks_spaced(
+    ops: &mut Vec<Op>,
+    font_set: &FontSet,
+    flags: RunFlags,
+    text: &str,
+    size_pt: f32,
+    letter_spacing_pt: f32,
+    word_spacing_pt: f32,
+    fill: &Color,
+) {
     // `Tc` adds spacing after every glyph. Emit it only when set —
     // a zero value leaves the op out so non-letter-spaced documents
     // render byte-identically. `Tc` is reset by the next `BT`, so a
@@ -4039,10 +4139,12 @@ fn emit_text_chunks(
             font: chunk.handle,
             size: Pt(size_pt),
         });
-        let emit = if chunk.needs_transliteration {
-            to_win1252(&chunk.text)
+        let items = if chunk.needs_transliteration {
+            vec![TextItem::Text(to_win1252(&chunk.text))]
+        } else if word_spacing_pt > 0.0 && size_pt > 0.0 && chunk.text.contains(' ') {
+            spaced_text_items(&chunk.text, word_spacing_pt * 1000.0 / size_pt)
         } else {
-            chunk.text
+            vec![TextItem::Text(chunk.text)]
         };
         // A face without bold is thickened by stroking its outlines
         // in the fill colour. Advances are unchanged, so measurement
@@ -4056,9 +4158,16 @@ fn emit_text_chunks(
                 pt: Pt(size_pt * SYNTHETIC_BOLD_STROKE_EM),
             });
         }
-        ops.push(Op::ShowText {
-            items: vec![TextItem::Text(emit)],
-        });
+        let reset_word_spacing = word_spacing_pt > 0.0 && !chunk.needs_transliteration;
+        if reset_word_spacing {
+            ops.push(Op::SetWordSpacing { pt: Pt(0.0) });
+        }
+        ops.push(Op::ShowText { items });
+        if reset_word_spacing {
+            ops.push(Op::SetWordSpacing {
+                pt: Pt(word_spacing_pt),
+            });
+        }
         if chunk.synthetic_bold {
             ops.push(Op::SetTextRenderingMode {
                 mode: TextRenderingMode::Fill,
@@ -4087,6 +4196,39 @@ fn text_origin(x_pt: f32, y_pt: f32, slant: bool) -> Op {
         Op::SetTextCursor {
             pos: Point::new(Mm(pt_to_mm(x_pt)), Mm(pt_to_mm(y_pt))),
         }
+    }
+}
+
+/// Split `text` after every U+0020 and follow each space with a
+/// `TJ` offset moving the next glyph `offset_em1000` thousandths of
+/// an em to the right (a negative `TJ` number).
+fn spaced_text_items(text: &str, offset_em1000: f32) -> Vec<TextItem> {
+    let mut items = Vec::new();
+    let mut rest = text;
+    while let Some(i) = rest.find(' ') {
+        items.push(TextItem::Text(rest[..=i].to_string()));
+        items.push(TextItem::Offset(-offset_em1000));
+        rest = &rest[i + 1..];
+    }
+    if !rest.is_empty() {
+        items.push(TextItem::Text(rest.to_string()));
+    }
+    items
+}
+
+/// Drop the U+0020 characters ending `line` (whole segments when
+/// nothing else is left in them). Math boxes are never touched.
+fn trim_trailing_spaces(line: &mut Vec<TextSegment>) {
+    while let Some(last) = line.last_mut() {
+        if last.math.is_some() {
+            return;
+        }
+        let kept = last.text.trim_end_matches(' ').len();
+        if kept > 0 {
+            last.text.truncate(kept);
+            return;
+        }
+        line.pop();
     }
 }
 
@@ -4141,14 +4283,22 @@ fn count_wrapped_lines(
         if bold {
             flags = flags.with_bold();
         }
-        for word in run.text.split_whitespace() {
-            let w = measure(flags, word);
-            let space = measure(flags, " ");
-            if current + w > max_width {
+        // Every hard line break opens a new line, as
+        // `write_wrapped_runs` lays it out.
+        for (part_idx, part) in run.text.split(LINE_BREAK).enumerate() {
+            if part_idx > 0 {
                 lines += 1;
-                current = w + space;
-            } else {
-                current += w + space;
+                current = 0.0;
+            }
+            for word in part.split_whitespace() {
+                let w = measure(flags, word);
+                let space = measure(flags, " ");
+                if current + w > max_width {
+                    lines += 1;
+                    current = w + space;
+                } else {
+                    current += w + space;
+                }
             }
         }
     }
@@ -4768,9 +4918,24 @@ fn words_from_runs(runs: &[InlineRun]) -> Vec<InlineRun> {
         let chars: Vec<(usize, char)> = run.text.char_indices().collect();
         let mut i = 0;
         while i < chars.len() {
+            // A hard line break is a word of its own, never folded
+            // into the whitespace around it.
+            if chars[i].1 == LINE_BREAK {
+                out.push(InlineRun {
+                    math: None,
+                    text: LINE_BREAK_STR.to_string(),
+                    flags: run.flags,
+                    link: None,
+                });
+                i += 1;
+                continue;
+            }
             let is_space = is_breaking_space(chars[i].1);
             let mut j = i + 1;
-            while j < chars.len() && is_breaking_space(chars[j].1) == is_space {
+            while j < chars.len()
+                && chars[j].1 != LINE_BREAK
+                && is_breaking_space(chars[j].1) == is_space
+            {
                 j += 1;
             }
             let end_byte = if j < chars.len() {
@@ -5101,5 +5266,80 @@ mod tests {
             &mut PdfDocument::new("test"),
         );
         assert!(!pages.is_empty());
+    }
+
+    fn seg(text: &str) -> TextSegment {
+        TextSegment {
+            text: text.to_string(),
+            flags: RunFlags::default(),
+            link: None,
+            math: None,
+            pad_before_pt: 0.0,
+            pad_after_pt: 0.0,
+        }
+    }
+
+    fn run(text: &str) -> InlineRun {
+        InlineRun {
+            math: None,
+            text: text.to_string(),
+            flags: RunFlags::default(),
+            link: None,
+        }
+    }
+
+    #[test]
+    fn spaced_text_items_offset_after_every_space() {
+        let items = spaced_text_items("ab cd  e", 25.0);
+        let shape: Vec<String> = items
+            .iter()
+            .map(|i| match i {
+                TextItem::Text(t) => format!("T({t})"),
+                TextItem::Offset(o) => format!("O({o})"),
+                TextItem::GlyphIds(_) => "G".to_string(),
+            })
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                "T(ab )", "O(-25)", "T(cd )", "O(-25)", "T( )", "O(-25)", "T(e)"
+            ]
+        );
+    }
+
+    #[test]
+    fn trim_trailing_spaces_drops_only_the_line_end() {
+        let mut line = vec![seg("a b "), seg("  ")];
+        trim_trailing_spaces(&mut line);
+        assert_eq!(line.len(), 1);
+        assert_eq!(line[0].text, "a b");
+    }
+
+    #[test]
+    fn a_line_break_is_a_word_of_its_own() {
+        let text = format!("one {LINE_BREAK}{LINE_BREAK} two");
+        let words: Vec<String> = words_from_runs(&[run(&text)])
+            .into_iter()
+            .map(|w| w.text)
+            .collect();
+        assert_eq!(
+            words,
+            ["one", " ", LINE_BREAK_STR, LINE_BREAK_STR, " ", "two"]
+        );
+    }
+
+    #[test]
+    fn count_wrapped_lines_counts_every_line_break() {
+        let font_set = FontSet::load(
+            None,
+            &[],
+            crate::render::ir::VariantUsage::default(),
+            &mut PdfDocument::new("test"),
+        );
+        let count =
+            |text: &str| count_wrapped_lines(&[run(text)], 10.0, 1.2, 500.0, &font_set, false, 0.0);
+        assert_eq!(count("anchor"), 1);
+        assert_eq!(count(&format!("anchor{LINE_BREAK}")), 2);
+        assert_eq!(count(&format!("anchor{}", LINE_BREAK_STR.repeat(6))), 7);
     }
 }

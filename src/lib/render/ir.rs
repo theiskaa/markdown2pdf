@@ -129,6 +129,14 @@ pub enum ListBullet {
     TaskUnchecked,
 }
 
+/// A hard line break inside an [`InlineRun`]'s text: U+2028 LINE
+/// SEPARATOR, which is what it means in Unicode. Lowering writes it
+/// for a `<br>` in a table cell; the layout pass breaks the line there
+/// and never draws it.
+pub const LINE_BREAK: char = '\u{2028}';
+/// [`LINE_BREAK`] as a string.
+pub const LINE_BREAK_STR: &str = "\u{2028}";
+
 /// A styled inline text run.
 #[derive(Debug, Clone)]
 pub struct InlineRun {
