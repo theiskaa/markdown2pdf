@@ -863,28 +863,6 @@ fn flatten_inline(
     link: Option<&str>,
     footnotes: &HashMap<String, usize>,
 ) -> Vec<InlineRun> {
-    flatten_inline_with(tokens, flags, link, footnotes, false)
-}
-
-/// [`flatten_inline`] for a table cell: a GFM cell is a single line
-/// of source, so `<br>` (any spelling) is the only way to break a line
-/// in it, and it becomes a [`LINE_BREAK`] the layout pass honours
-/// instead of a space.
-fn flatten_cell_inline(
-    tokens: &[Token],
-    flags: RunFlags,
-    footnotes: &HashMap<String, usize>,
-) -> Vec<InlineRun> {
-    flatten_inline_with(tokens, flags, None, footnotes, true)
-}
-
-fn flatten_inline_with(
-    tokens: &[Token],
-    flags: RunFlags,
-    link: Option<&str>,
-    footnotes: &HashMap<String, usize>,
-    br_breaks_line: bool,
-) -> Vec<InlineRun> {
     let mut out = Vec::new();
     // Track open inline-HTML scopes (sup/sub/u/s/del/small/kbd). The
     // lexer emits each opening / closing tag as a separate `HtmlInline`
@@ -898,16 +876,52 @@ fn flatten_inline_with(
             continue;
         }
         let effective = depth.apply(flags);
-        if br_breaks_line
-            && let Token::HtmlInline(tag) = tok
-            && is_void_br(tag)
-        {
-            push_text(&mut out, LINE_BREAK_STR, effective, None);
-            continue;
-        }
         flatten_one(tok, effective, link, &mut out, footnotes);
     }
     out
+}
+
+/// [`flatten_inline`] for a table cell: a GFM cell is a single line
+/// of source, so `<br>` (any spelling) is the only way to break a line
+/// in it, and it becomes a [`LINE_BREAK`] the layout pass honours
+/// instead of a space.
+///
+/// [`LINE_BREAK`]: super::ir::LINE_BREAK
+fn flatten_cell_inline(
+    tokens: &[Token],
+    flags: RunFlags,
+    footnotes: &HashMap<String, usize>,
+) -> Vec<InlineRun> {
+    flatten_inline(&cell_line_breaks(tokens), flags, None, footnotes)
+}
+
+/// `tokens` with every `<br>` replaced by a [`LINE_BREAK_STR`] text
+/// token, inside emphasis, strikethrough, highlight and link text too,
+/// so `**one<br>two**` breaks like `one<br>two`.
+fn cell_line_breaks(tokens: &[Token]) -> Vec<Token> {
+    tokens
+        .iter()
+        .map(|tok| match tok {
+            Token::HtmlInline(tag) if is_void_br(tag) => Token::Text(LINE_BREAK_STR.to_string()),
+            Token::Emphasis { level, content } => Token::Emphasis {
+                level: *level,
+                content: cell_line_breaks(content),
+            },
+            Token::StrongEmphasis(content) => Token::StrongEmphasis(cell_line_breaks(content)),
+            Token::Strikethrough(content) => Token::Strikethrough(cell_line_breaks(content)),
+            Token::Highlight(content) => Token::Highlight(cell_line_breaks(content)),
+            Token::Link {
+                content,
+                url,
+                title,
+            } => Token::Link {
+                content: cell_line_breaks(content),
+                url: url.clone(),
+                title: title.clone(),
+            },
+            other => other.clone(),
+        })
+        .collect()
 }
 
 enum InlineHtmlTag {
@@ -1671,6 +1685,23 @@ mod tests {
                 first_table_cell(&lower(&lex(&src))),
                 format!("one{LINE_BREAK_STR}two{LINE_BREAK_STR}{LINE_BREAK_STR}"),
                 "{br}"
+            );
+        }
+    }
+
+    #[test]
+    fn br_nested_in_a_table_cell_lowers_to_a_line_break() {
+        for (cell, flag) in [
+            ("**one<br>two**", "bold"),
+            ("*one<br>two*", "italic"),
+            ("~~one<br>two~~", "strike"),
+            ("[one<br>two](https://example.com)", "link"),
+        ] {
+            let src = format!("| A |\n|---|\n| {cell} |\n");
+            assert_eq!(
+                first_table_cell(&lower(&lex(&src))),
+                format!("one{LINE_BREAK_STR}two"),
+                "{flag}"
             );
         }
     }
