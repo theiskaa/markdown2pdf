@@ -16,3 +16,5 @@ assets/data
 *.pdf
 
 test_*.md
+
+*.profraw
