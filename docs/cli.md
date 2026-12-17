@@ -65,6 +65,8 @@ Because the layering can be hard to reason about by inspection, `--print-effecti
 markdown2pdf --theme academic -V headings.h1.font_size_pt=28 --print-effective-config
 ```
 
+The output uses the same schema as a configuration file, so it can be saved and loaded back with `-c` to reproduce the same style. Fields the style leaves unset are omitted, so loading the file under a different `--theme` lets that theme fill them in.
+
 ## Fonts and build features
 
 The font system has four modes. The built-in fonts (Helvetica, Times, and Courier) require no files and render identically everywhere, including minimal Docker images and CI runners with no system fonts installed; they are the default and the fastest path. A system font is selected by name and is searched for in the standard operating-system font directories. A font file is loaded directly when the value looks like a path to a `.ttf` or `.otf`. In all cases glyph subsetting is automatic: only the glyphs that actually appear in the document are embedded, so a Unicode document set in a large CJK typeface produces a PDF measured in tens of kilobytes rather than tens of megabytes.

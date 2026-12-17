@@ -307,8 +307,8 @@ fn run(matches: clap::ArgMatches) -> Result<(), AppError> {
         None => markdown2pdf::config::ConfigSource::Default,
     };
 
-    // `--print-effective-config` resolves the style and dumps it as
-    // TOML; no markdown input required. Handled before any markdown
+    // `--print-effective-config` resolves the style and dumps it as a
+    // config file that `-c` loads back; no markdown input required. Handled before any markdown
     // I/O so users can inspect the effective config in isolation.
     if matches.get_flag("print-effective-config") {
         let theme_override = matches.get_one::<String>("theme").map(|s| s.as_str());
@@ -318,8 +318,9 @@ fn run(matches: clap::ArgMatches) -> Result<(), AppError> {
             overrides.as_deref(),
         )
         .map_err(|e| AppError::Conversion(e.to_string()))?;
-        let toml =
-            toml::to_string_pretty(&style).map_err(|e| AppError::Conversion(e.to_string()))?;
+        let toml = style
+            .to_config_toml()
+            .map_err(|e| AppError::Conversion(e.to_string()))?;
         println!("{}", toml);
         return Ok(());
     }

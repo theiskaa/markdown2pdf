@@ -29,7 +29,12 @@ Inspect the effective configuration for any combination:
 markdown2pdf --theme academic --print-effective-config
 ```
 
-That prints the full resolved style as TOML. Copy any section into your own config and tweak.
+That prints the full resolved style as a config file, with every field written out. Save it and pass it back with `-c` to start from that exact style, or copy any section into your own config and tweak it:
+
+```sh
+markdown2pdf --theme academic --print-effective-config > my-config.toml
+markdown2pdf -p input.md -c my-config.toml -o out.pdf
+```
 
 ## Your own config file
 

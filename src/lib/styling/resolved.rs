@@ -12,6 +12,11 @@ pub use super::schema::{
     TextAlignment,
 };
 
+/// The full style the renderer reads.
+///
+/// The `Serialize` impl writes the renderer's shape, which is not a
+/// valid config file. Use [`ResolvedStyle::to_config_toml`] for TOML
+/// that loads back.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct ResolvedStyle {
