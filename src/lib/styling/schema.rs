@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct DocumentConfig {
     /// Named theme preset to inherit from. Resolved before any field
@@ -60,7 +60,7 @@ pub struct DocumentConfig {
 /// and without a root to confine it to, the renderer will read it. The
 /// document itself can never set these — frontmatter is metadata-only,
 /// so this block comes solely from the operator's config.
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct SecurityConfig {
     /// Directory that local image paths are resolved against and confined
@@ -78,7 +78,7 @@ pub struct SecurityConfig {
     pub allow_remote_images: Option<bool>,
 }
 
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct PageConfig {
     pub size: Option<PageSize>,
@@ -88,7 +88,7 @@ pub struct PageConfig {
     pub column_gap_mm: Option<f32>,
 }
 
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct HeadingsConfig {
     pub h1: Option<BlockConfig>,
@@ -101,7 +101,7 @@ pub struct HeadingsConfig {
 
 /// The workhorse style block. Applies to any flowable block: paragraph,
 /// heading, code block, blockquote, list, table cell, etc.
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct BlockConfig {
     pub font_family: Option<String>,
@@ -138,7 +138,7 @@ pub struct BlockConfig {
 /// Subset of `BlockConfig` for true inline runs (`code_inline`,
 /// `link`): block-level fields like `padding`/`border`/`text_align`/
 /// `line_height`/`margin_*` don't make sense for inline.
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct InlineConfig {
     pub font_family: Option<String>,
@@ -156,7 +156,7 @@ pub struct InlineConfig {
 /// flattens a [`BlockConfig`] so shared shape fields (padding, margins,
 /// font defaults) can be set in one place; the per-kind sub-blocks
 /// layer colour and label overrides on top.
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct AdmonitionConfig {
     #[serde(flatten)]
@@ -176,7 +176,7 @@ pub struct AdmonitionConfig {
 /// [admonition] defaults; this block layers colour (`accent_color`
 /// drives the icon + left border) and an optional explicit label
 /// override on top.
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct AdmonitionKindConfig {
     #[serde(flatten)]
@@ -185,7 +185,7 @@ pub struct AdmonitionKindConfig {
     pub label: Option<String>,
 }
 
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct ListsConfig {
     pub ordered: Option<ListStyleConfig>,
@@ -195,7 +195,7 @@ pub struct ListsConfig {
     pub common: Option<ListStyleConfig>,
 }
 
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct ListStyleConfig {
     #[serde(flatten)]
@@ -213,7 +213,7 @@ pub struct ListStyleConfig {
     pub bullet_gap_pt: Option<f32>,
 }
 
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct TableConfig {
     pub header: Option<BlockConfig>,
@@ -226,7 +226,7 @@ pub struct TableConfig {
     pub margin_after_pt: Option<f32>,
 }
 
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct ImageConfig {
     pub max_width_pct: Option<f32>,
@@ -236,7 +236,7 @@ pub struct ImageConfig {
     pub margin_after_pt: Option<f32>,
 }
 
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct RuleConfig {
     pub color: Option<Color>,
@@ -252,7 +252,7 @@ pub struct RuleConfig {
 /// (`$$…$$`) blocks; `scale` multiplies the body font size for
 /// display math (inline `$…$` always tracks the surrounding text
 /// size); `color` is the math ink (defaults to the paragraph color).
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct MathConfig {
     pub align: Option<TextAlignment>,
@@ -262,7 +262,7 @@ pub struct MathConfig {
     pub margin_after_pt: Option<f32>,
 }
 
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct MetadataConfig {
     pub title: Option<String>,
@@ -276,7 +276,7 @@ pub struct MetadataConfig {
     pub language: Option<String>,
 }
 
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct PageFurnitureConfig {
     pub left: Option<String>,
@@ -292,7 +292,7 @@ pub struct PageFurnitureConfig {
     pub gap_pt: Option<f32>,
 }
 
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct TitlePageConfig {
     pub title: Option<String>,
@@ -303,7 +303,7 @@ pub struct TitlePageConfig {
     pub style: Option<BlockConfig>,
 }
 
-#[derive(Deserialize, Debug, Clone, Default)]
+#[derive(Deserialize, Serialize, Debug, Clone, Default)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub struct TocConfig {
     pub enabled: Option<bool>,

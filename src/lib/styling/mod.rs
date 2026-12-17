@@ -5,6 +5,7 @@
 //! - [`DocumentConfig`] — the user-facing TOML schema; see
 //!   `docs/config.toml` in the repo for the annotated reference.
 //! - [`ResolvedStyle`] — what the renderer reads.
+//!   [`ResolvedStyle::to_config_toml`] turns it back into a config file.
 //! - [`resolve`] — produces a `ResolvedStyle` from a user
 //!   `DocumentConfig`, applying preset + defaults cascade.
 //! - [`load_theme_preset`] — fetch one of the bundled presets.
@@ -14,6 +15,7 @@
 //! themes inherit from.
 
 pub mod error;
+mod export;
 pub mod merge;
 pub mod resolved;
 pub mod schema;
