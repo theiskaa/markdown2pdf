@@ -2,6 +2,18 @@
 
 All notable changes to **markdown2pdf** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each release section below is what ships as the GitHub Release notes.
 
+## [1.6.4] - 2026-12-17
+
+A configuration fix. The style printed by `--print-effective-config` can now be saved and loaded back as a config file, as the docs always suggested. One advisory group is closed.
+
+Thanks to **CatamountJack** ([@CatamountJack](https://github.com/CatamountJack)) for the report in [#128](https://github.com/theiskaa/markdown2pdf/issues/128).
+
+- **The effective config loads back**: `--print-effective-config` printed the renderer's internal layout (`[[headings]]`, `[admonition.note.block]`, `[list_ordered]`, `page.margins_mm`, top-level `fallback_fonts`) instead of the config schema, so loading the output with `-c`, even unchanged, failed with `unknown field`. It now prints a config file in the same schema as `docs/config.toml`, with every value written out. Loaded on its own, it reproduces the style exactly; for every bundled theme, a PDF rendered from the printed config is byte-identical to one rendered from the theme. Loaded under a different `--theme`, that theme fills the fields the style leaves unset, like any other partial config.
+- **`ResolvedStyle::to_config_toml()`**: the same export for library callers. It checks that its output resolves back to the same style and returns an error naming the field when it can't, such as a value cleared that the `default` theme sets, a value loading would clamp, or a non-UTF-8 `security.image_root`, rather than writing a file that silently loads as something else. The config schema types now implement `Serialize`.
+- **Advisories closed**: RUSTSEC-2026-0649, RUSTSEC-2026-0650, and RUSTSEC-2026-0659 (`serde_json`). `cargo audit` reports zero vulnerabilities.
+
+Resolves [#128](https://github.com/theiskaa/markdown2pdf/issues/128).
+
 ## [1.6.3] - 2026-12-04
 
 A rendering release. Justified text now ends flush with the column in every font, `<br>` breaks lines inside table cells, and every line of a centered or right-aligned cell follows its column. Five advisories are closed.
