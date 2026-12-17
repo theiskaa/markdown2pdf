@@ -283,20 +283,227 @@ fn text_align_and_font_style_round_trip() {
     assert!(s.paragraph.is_italic());
 }
 
+/// Renderer-shape snapshot of a resolved style. `ResolvedStyle`
+/// serializes every field it holds, so two equal snapshots mean the
+/// renderer sees the same style.
+fn snapshot(style: &ResolvedStyle) -> String {
+    toml::to_string(style).expect("serialize resolved style")
+}
+
+/// Print `style` the way `--print-effective-config` does, load the text
+/// back as a config file (resolved against `theme`), and require the
+/// same style.
+fn assert_round_trips(style: &ResolvedStyle, theme: Option<&str>, what: &str) {
+    let printed = style.to_config_toml().expect("serialize effective config");
+    let reloaded = load_config_strict(ConfigSource::Embedded(&printed), theme)
+        .unwrap_or_else(|e| panic!("{what}: printed config failed to load: {e}\n{printed}"));
+    assert_eq!(
+        snapshot(style),
+        snapshot(&reloaded),
+        "{what}: printed config resolved to a different style"
+    );
+    assert_eq!(
+        printed,
+        reloaded.to_config_toml().unwrap(),
+        "{what}: printing the reloaded style changed the output"
+    );
+}
+
 #[test]
-fn print_effective_config_round_trip() {
-    // Take the academic preset's resolved style, serialize to TOML,
-    // and confirm it's still valid input for the parser. This
-    // guarantees `--print-effective-config` produces consumable output.
-    let resolved = load_config_strict(ConfigSource::Default, Some("academic")).unwrap();
-    let toml_text = toml::to_string(&resolved).expect("serialize resolved style");
-    // The serialized form is the *resolved* shape, not the input
-    // schema — feeding it back as input would hit deny_unknown_fields.
-    // What we assert here is that it serializes cleanly and contains
-    // expected key markers.
-    assert!(toml_text.contains("font_size_pt"));
-    assert!(toml_text.contains("[page]"));
-    assert!(toml_text.contains("[paragraph]"));
+fn print_effective_config_round_trips_every_theme() {
+    // Issue #128: the printed config used the renderer's shape
+    // (`[[headings]]`, `[admonition.note.block]`, top-level
+    // `fallback_fonts`) and failed to load with `unknown field`.
+    for name in available_theme_names() {
+        let style = load_config_strict(ConfigSource::Default, Some(name)).unwrap();
+        // Loaded on its own (as `-c printed.toml`), the file resolves
+        // over `default`; with `--theme` it resolves over that preset.
+        // Both must reproduce the style exactly.
+        assert_round_trips(&style, None, name);
+        assert_round_trips(&style, Some(name), name);
+    }
+}
+
+#[test]
+fn print_effective_config_round_trips_every_section() {
+    // Exercise the optional sections the bundled presets leave unset.
+    let cfg = r##"
+        theme = "github"
+        [page]
+        size = { width_mm = 200.0, height_mm = 250.0 }
+        orientation = "landscape"
+        margins = [10.0, 15.0]
+        columns = 2
+        [defaults]
+        fallback_fonts = ["Noto Sans", "Noto Color Emoji"]
+        [headings.h2]
+        font_weight = 600
+        border = { all = { width_pt = 1.0, color = "#112233", style = "dashed" } }
+        [admonition]
+        background_color = "#FAFAFA"
+        [admonition.tip]
+        label = "HINT"
+        [list.common]
+        bullet = "-"
+        [table]
+        alternating_row_background = "#EEEEEE"
+        [metadata]
+        title = "T"
+        keywords = ["a", "b"]
+        language = "en"
+        [header]
+        left = "{title}"
+        show_on_first_page = false
+        [footer]
+        center = "{page} / {total_pages}"
+        [title_page]
+        title = "Cover"
+        subtitle = "Sub"
+        [toc]
+        enabled = true
+        max_depth = 2
+        [security]
+        image_root = "assets"
+        allow_remote_images = false
+    "##;
+    let style = load_config_strict(ConfigSource::Embedded(cfg), None).unwrap();
+    assert!(style.header.is_some() && style.footer.is_some());
+    assert!(style.title_page.is_some() && style.toc.is_some());
+    assert_round_trips(&style, None, "every section");
+    assert_round_trips(&style, Some("minimal"), "every section over minimal");
+}
+
+#[test]
+fn print_effective_config_round_trips_reference_config() {
+    const REFERENCE: &str = include_str!("../docs/config.toml");
+    let style = load_config_strict(ConfigSource::Embedded(REFERENCE), None).unwrap();
+    assert_round_trips(&style, None, "docs/config.toml");
+}
+
+#[test]
+fn print_effective_config_keeps_a_disabled_toc_disabled() {
+    // A preset or earlier layer that enables the TOC must not switch it
+    // back on when the printed config is layered over it.
+    let style = ResolvedStyle::default();
+    assert!(style.toc.is_none());
+    let printed = style.to_config_toml().unwrap();
+    let reloaded = load_config_strict(ConfigSource::Embedded(&printed), None).unwrap();
+    assert!(reloaded.toc.is_none());
+    let over_enabled = markdown2pdf::config::load_config_strict_with_overrides(
+        ConfigSource::Embedded("[toc]\nenabled = true\n"),
+        None,
+        Some(&printed),
+    )
+    .unwrap();
+    assert!(over_enabled.toc.is_none());
+}
+
+#[test]
+fn print_effective_config_refuses_a_style_it_cannot_reproduce() {
+    // `default` gives code_block a background. A library caller that
+    // clears it can't express that in TOML, so exporting must fail
+    // rather than print a file that brings the background back.
+    let mut style = ResolvedStyle::default();
+    assert!(style.code_block.background_color.is_some());
+    style.code_block.background_color = None;
+    let err = style.to_config_toml().unwrap_err().to_string();
+    assert!(
+        err.contains("code_block.background_color") && err.contains("unset"),
+        "error should name the field and the cause: {err}"
+    );
+}
+
+#[test]
+fn print_effective_config_names_a_value_loading_would_clamp() {
+    // A library caller can set a font size that loading clamps (0 ->
+    // 1pt). The error must say the value changes, not that it's unset.
+    let mut style = ResolvedStyle::default();
+    style.paragraph.font_size_pt = 0.0;
+    let err = style.to_config_toml().unwrap_err().to_string();
+    assert!(err.contains("paragraph.font_size_pt"), "{err}");
+    assert!(err.contains("clamped") && !err.contains("unset"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn print_effective_config_refuses_a_non_utf8_image_root() {
+    use std::os::unix::ffi::OsStrExt;
+    let mut style = ResolvedStyle::default();
+    style.security.image_root = Some(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(
+        b"/srv/img-\xff",
+    )));
+    let err = style.to_config_toml().unwrap_err().to_string();
+    assert!(err.contains("image_root"), "unexpected error: {err}");
+}
+
+#[test]
+fn print_effective_config_round_trips_nan() {
+    // Unclamped fields accept `nan`; the round-trip check must not trip
+    // over NaN != NaN.
+    let style = load_config_strict(
+        ConfigSource::Embedded("[image]\nmax_width_pct = nan\n"),
+        None,
+    )
+    .unwrap();
+    assert!(style.image.max_width_pct.is_nan());
+    let printed = style.to_config_toml().expect("nan exports");
+    let reloaded = load_config_strict(ConfigSource::Embedded(&printed), None).unwrap();
+    assert!(reloaded.image.max_width_pct.is_nan());
+}
+
+#[test]
+fn print_effective_config_cli_output_loads_back() {
+    // End to end through the binary: print, load the file with `-c`,
+    // print again, and render a document with it.
+    let dir = std::env::temp_dir().join(format!(
+        "markdown2pdf-effective-config-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let run = |args: &[&std::ffi::OsStr]| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_markdown2pdf"))
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .expect("markdown2pdf runs");
+        assert!(
+            out.status.success(),
+            "markdown2pdf {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let empty = dir.join("empty.toml");
+    std::fs::write(&empty, "").unwrap();
+    let printed_path = dir.join("printed.toml");
+    for theme in available_theme_names() {
+        let printed = run(&[
+            "-c".as_ref(),
+            empty.as_os_str(),
+            "--theme".as_ref(),
+            theme.as_ref(),
+            "--print-effective-config".as_ref(),
+        ]);
+        std::fs::write(&printed_path, &printed).unwrap();
+        let reprinted = run(&[
+            "-c".as_ref(),
+            printed_path.as_os_str(),
+            "--print-effective-config".as_ref(),
+        ]);
+        assert_eq!(printed, reprinted, "{theme}: reprinted config differs");
+    }
+    let pdf = dir.join("out.pdf");
+    run(&[
+        "-c".as_ref(),
+        printed_path.as_os_str(),
+        "-s".as_ref(),
+        "# Title\n\n!!! note\n    body\n\n- item\n".as_ref(),
+        "-o".as_ref(),
+        pdf.as_os_str(),
+    ]);
+    assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF"));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
