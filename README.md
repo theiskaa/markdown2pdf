@@ -143,7 +143,7 @@ markdown2pdf -p doc.md --theme academic --page-numbers -o out.pdf
 ```
 
 `--dry-run` validates input without writing; `--print-effective-config`
-emits the resolved style as TOML; `--verbose` and `--quiet` adjust
+emits the resolved style as a config file you can load back with `-c`; `--verbose` and `--quiet` adjust
 logging. The complete flag reference, config-override precedence, and
 font selection are in **[`docs/cli.md`](docs/cli.md)**.
 
