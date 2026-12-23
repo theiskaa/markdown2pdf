@@ -2,6 +2,14 @@
 
 All notable changes to **markdown2pdf** are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each release section below is what ships as the GitHub Release notes.
 
+## [1.6.5] - 2026-12-24
+
+A table fix. An escaped pipe (`\|`) now stays inside its cell instead of starting a new one, which pushed the row's last column out of the PDF.
+
+Thanks to **Jet** ([@Jetttyy777](https://github.com/Jetttyy777)), first-time contributor, for the fix in [#130](https://github.com/theiskaa/markdown2pdf/pull/130).
+
+- **Escaped pipes stay in their table cell**: `| a \| b | pipes |` was read as three cells, and since rows are cut to the header's width, the last cell went missing. `\|` is now a literal pipe in headers and rows, as the GFM spec says, also inside code spans, bold text, inline math such as `$P(A\|B)$`, and wikilinks such as `[[Page\|alias]]`. The `\>` and `\^` escapes, and tables without `\|`, are unaffected. Thanks to Jet.
+
 ## [1.6.4] - 2026-12-17
 
 A configuration fix. The style printed by `--print-effective-config` can now be saved and loaded back as a config file, as the docs always suggested. One advisory group is closed.

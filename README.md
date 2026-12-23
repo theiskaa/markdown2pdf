@@ -82,10 +82,10 @@ Or, in `Cargo.toml`:
 
 ```toml
 # Minimal — local files only, no network, no SVG
-markdown2pdf = "1.6.4"
+markdown2pdf = "1.6.5"
 
 # Or with URL fetching + SVG rasterization
-markdown2pdf = { version = "1.6.4", features = ["fetch", "svg"] }
+markdown2pdf = { version = "1.6.5", features = ["fetch", "svg"] }
 ```
 
 See [docs/library.md](docs/library.md) for the programmatic API.
