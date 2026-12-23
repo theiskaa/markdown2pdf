@@ -118,10 +118,7 @@ fn row_with_more_cells_keeps_all() {
 }
 
 #[test]
-fn escaped_pipe_currently_still_splits_known_gap() {
-    // Pin current behavior: `\|` does NOT yet prevent column splitting in
-    // this lexer (a known GFM gap). When the gap is closed, flip this
-    // assertion to `rows[0].len() == 2`.
+fn escaped_pipe_does_not_split_the_cell() {
     let tokens = parse(
         r"| a | b |
 | --- | --- |
@@ -129,7 +126,60 @@ fn escaped_pipe_currently_still_splits_known_gap() {
 ",
     );
     let (_, _, rows) = first_table(&tokens);
-    assert_eq!(rows[0].len(), 3, "got {:?}", rows[0]);
+    assert_eq!(rows[0].len(), 2, "got {:?}", rows[0]);
+    assert_eq!(Token::collect_all_text(&rows[0][0].content), "x | y");
+    assert_eq!(Token::collect_all_text(&rows[0][1].content), "z");
+}
+
+#[test]
+fn escaped_pipe_in_header_and_code_span() {
+    // GFM spec example 200
+    let tokens = parse(
+        r"| f\|oo  |
+| ------ |
+| b `\|` az |
+| b **\|** im |
+",
+    );
+    let (headers, _, rows) = first_table(&tokens);
+    assert_eq!(headers.len(), 1);
+    assert_eq!(Token::collect_all_text(&headers[0].content), "f|oo");
+    assert_eq!(rows[0].len(), 1);
+    assert_eq!(Token::collect_all_text(&rows[0][0].content), "b | az");
+    assert_eq!(rows[1].len(), 1);
+    assert_eq!(Token::collect_all_text(&rows[1][0].content), "b | im");
+}
+
+#[test]
+fn escaped_pipe_at_cell_edges() {
+    let tokens = parse(
+        r"| a | b |
+| --- | --- |
+| \| | x |
+| only \|
+",
+    );
+    let (_, _, rows) = first_table(&tokens);
+    assert_eq!(rows[0].len(), 2);
+    assert_eq!(Token::collect_all_text(&rows[0][0].content), "|");
+    // An escaped pipe at the end of the line is not the closing edge.
+    assert_eq!(rows[1].len(), 1);
+    assert_eq!(Token::collect_all_text(&rows[1][0].content), "only |");
+}
+
+#[test]
+fn double_backslash_before_pipe_does_not_split_the_cell() {
+    // GitHub only looks at the character right before the pipe, so this
+    // cell is `x \| y` by the time inline parsing sees it.
+    let tokens = parse(
+        r"| a | b |
+| --- | --- |
+| x \\| y | z |
+",
+    );
+    let (_, _, rows) = first_table(&tokens);
+    assert_eq!(rows[0].len(), 2);
+    assert_eq!(Token::collect_all_text(&rows[0][0].content), "x | y");
 }
 
 #[test]

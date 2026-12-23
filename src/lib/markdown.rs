@@ -6786,14 +6786,29 @@ impl Lexer {
         })
     }
 
+    /// Splits a table row into trimmed cells. Per GFM, a `|` right after a
+    /// backslash is part of the cell and that backslash is dropped, also
+    /// inside code spans. Every other escape is left for the inline parser.
     fn split_table_line(line: &str) -> Vec<String> {
         let trimmed = line.trim();
-        let without_lead = trimmed.strip_prefix('|').unwrap_or(trimmed);
-        let without_edges = without_lead.strip_suffix('|').unwrap_or(without_lead);
-        without_edges
-            .split('|')
-            .map(|s| s.trim().to_string())
-            .collect()
+        let mut cells = Vec::new();
+        let mut cell = String::new();
+        for c in trimmed.strip_prefix('|').unwrap_or(trimmed).chars() {
+            if c != '|' {
+                cell.push(c);
+            } else if cell.ends_with('\\') {
+                cell.pop();
+                cell.push('|');
+            } else {
+                cells.push(cell.trim().to_string());
+                cell.clear();
+            }
+        }
+        // Nothing after the last `|` means it was the closing edge.
+        if !cell.is_empty() || cells.is_empty() {
+            cells.push(cell.trim().to_string());
+        }
+        cells
     }
 
     /// Resolve `>` colspan markers for one raw row into a physical grid
