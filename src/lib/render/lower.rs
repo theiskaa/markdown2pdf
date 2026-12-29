@@ -126,7 +126,7 @@ fn lower_blocks(
                 ..
             } => {
                 flush_paragraph(&mut out, &mut buffered_inline);
-                let lines = content.split('\n').map(|s| s.to_string()).collect();
+                let lines = content.split('\n').map(expand_tabs).collect();
                 out.push(Block::Code { lines });
                 i += 1;
             }
@@ -1269,10 +1269,31 @@ fn flatten_one(
 
 /// Append text to the run buffer, merging with the previous run if
 /// the flags and link target match (keeps the IR compact).
+/// Expand the tabs of a code line to spaces, with a tab stop every four
+/// columns. Fonts have no glyph for a tab, so it would draw as `?` or an
+/// empty box.
+fn expand_tabs(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut col = 0;
+    for c in line.chars() {
+        if c == '\t' {
+            let span = 4 - col % 4;
+            out.extend(std::iter::repeat_n(' ', span));
+            col += span;
+        } else {
+            out.push(c);
+            col += 1;
+        }
+    }
+    out
+}
+
 fn push_text(out: &mut Vec<InlineRun>, text: &str, flags: RunFlags, link: Option<&str>) {
     if text.is_empty() {
         return;
     }
+    // Outside code blocks a tab is ordinary white space.
+    let text = &text.replace('\t', " ");
     let link_owned = link.map(|s| s.to_string());
     if let Some(last) = out.last_mut()
         && last.math.is_none()
