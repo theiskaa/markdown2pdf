@@ -203,6 +203,21 @@ mod control_whitespace {
         let bytes = render("col a\tcol b\tcol c", "");
         assert!(pdf_well_formed(&bytes));
     }
+
+    #[test]
+    fn tab_in_text_and_inline_code_renders_as_a_space() {
+        let joined = show_text_lines("col a\tcol b `x\ty`", "").join("");
+        assert!(joined.contains("col a col b x y"), "{joined:?}");
+    }
+
+    #[test]
+    fn tabs_in_code_blocks_advance_to_the_next_tab_stop() {
+        let lines = show_text_lines("```\n\ta\t1\nabc\t2\nabcd\t3\n```", "");
+        assert_eq!(lines, ["    a   1", "abc 2", "abcd    3"]);
+
+        let lines = show_text_lines("    all:\n    \tcc a.c", "");
+        assert_eq!(lines, ["all:", "    cc a.c"]);
+    }
 }
 
 mod regression_guards {
