@@ -60,6 +60,29 @@ fn closing_fence_length_must_be_at_least_opening() {
 }
 
 #[test]
+fn fence_followed_by_text_does_not_close() {
+    for fence in ["```", "~~~"] {
+        let tokens = parse(&format!("{fence}\n{fence} aaa\nmore\n{fence}"));
+        let [Token::Code { content, .. }] = tokens.as_slice() else {
+            panic!("expected a single code block, got {:?}", tokens);
+        };
+        assert_eq!(content, &format!("{fence} aaa\nmore"));
+    }
+}
+
+#[test]
+fn closing_fence_may_have_trailing_whitespace() {
+    for fence in ["```", "~~~"] {
+        let tokens = parse(&format!("{fence}\nbody\n{fence} \t \nafter"));
+        let Some(Token::Code { content, .. }) = tokens.first() else {
+            panic!("expected a code block, got {:?}", tokens);
+        };
+        assert_eq!(content, "body");
+        assert!(tokens.contains(&Token::Text("after".to_string())));
+    }
+}
+
+#[test]
 fn tilde_fence_info_string_may_contain_backticks() {
     let (lang, _) = first_code_block("~~~rust `template`\nbody\n~~~");
     assert_eq!(lang, "rust");

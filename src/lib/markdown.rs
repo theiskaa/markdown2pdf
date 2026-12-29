@@ -3045,7 +3045,7 @@ impl Lexer {
                 }
                 q += 1;
             }
-            // Closing fence check.
+            // Closing fence check: only spaces or tabs may follow the tildes.
             if col < 4 {
                 let mut close_count = 0usize;
                 let mut r = q;
@@ -3055,18 +3055,22 @@ impl Lexer {
                 }
                 if close_count >= start_tildes {
                     let mut tail = r;
-                    while tail < self.input.len() && self.input[tail] != '\n' {
+                    while tail < self.input.len()
+                        && (self.input[tail] == ' ' || self.input[tail] == '\t')
+                    {
                         tail += 1;
                     }
-                    self.position = tail;
-                    if self.position < self.input.len() && self.current_char() == '\n' {
-                        self.advance();
+                    if tail >= self.input.len() || self.input[tail] == '\n' {
+                        self.position = tail;
+                        if self.position < self.input.len() {
+                            self.advance();
+                        }
+                        return Ok(Token::Code {
+                            language,
+                            content: content_lines.join("\n"),
+                            block: true,
+                        });
                     }
-                    return Ok(Token::Code {
-                        language,
-                        content: content_lines.join("\n"),
-                        block: true,
-                    });
                 }
             }
             // Content line — strip up to opener_indent_cols (partial-tab → spaces).
